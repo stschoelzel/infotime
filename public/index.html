@@ -38,9 +38,19 @@
     </div>
     <div class="header-right">
       <div class="live-date"><span class="live-dot"></span><span id="current-date">Heute</span></div>
+      <a class="header-link" href="/statistik">Statistik</a>
+      <a class="header-link" href="/ansicht" target="_blank">Leseansicht</a>
       <button class="close-day" id="close-day" type="button"><span aria-hidden="true">↗</span> Tagesabschluss</button>
     </div>
   </header>
+  <div class="reminder offline" id="offline" hidden role="alert">
+    <span><b>Programm läuft nicht.</b> Bitte <b>start.bat</b> auf dem Desktop doppelklicken. Spielzeiten laufen trotzdem korrekt weiter.</span>
+  </div>
+  <div class="reminder" id="reminder" hidden>
+    <span>Wochenende: Bitte die Daten dieser Woche exportieren und sichern.</span>
+    <a class="reminder-action" id="reminder-link" href="/statistik">Jetzt exportieren →</a>
+    <button class="reminder-later" type="button" id="reminder-later">Später</button>
+  </div>
 
   <main class="layout">
     <section class="workspace" aria-label="Spielstationen">
@@ -55,16 +65,19 @@
           <div class="stat"><strong id="pause-count">0</strong><span>Pause</span></div>
           <i></i>
           <div class="stat"><strong id="waiting-count">0</strong><span>warten</span></div>
+          <button class="editor-trigger" id="reset-layout" type="button" title="Räume in Originalanordnung zurücksetzen" aria-label="Räume in Originalanordnung zurücksetzen">⟲</button>
           <button class="editor-trigger" id="open-editor" type="button" title="Raumeditor öffnen" aria-label="Raumeditor öffnen">⚙</button>
         </div>
       </div>
       <div class="station-grid" id="station-grid" aria-live="polite"></div>
-      <div class="board-foot"><span class="legend-dot available"></span> Frei <span class="legend-dot occupied"></span> In Nutzung <span class="legend-dot overtime"></span> Overtime</div>
-      <section class="game-shelf" aria-label="Verfügbare Spiele">
-        <div class="game-shelf-heading"><div><p class="eyebrow">SPIELE & APPS</p><h2>Heute im Einsatz</h2></div><span class="game-shelf-note">Auf Person ziehen zum Wechseln</span></div>
-        <div class="game-tags" id="game-tags"></div>
-      </section>
+      <div class="board-foot"><span class="legend-dot available"></span> Frei <span class="legend-dot occupied"></span> In Nutzung <span class="legend-dot overtime"></span> Overtime <span class="board-foot-hint">Raum am Namen ziehen zum Verschieben</span></div>
     </section>
+
+    <aside class="game-shelf" aria-label="Verfügbare Spiele">
+      <p class="eyebrow">SPIELE & APPS</p><h2>Heute im Einsatz</h2>
+      <p class="game-shelf-note">Auf Person ziehen zum Wechseln</p>
+      <div class="game-tags" id="game-tags"></div>
+    </aside>
 
     <aside class="side-panel">
       <section class="queue-section pause-section" id="pause-drop" data-drop="pause">
@@ -84,7 +97,15 @@
         <p class="drop-hint">Noch nicht gespielt zuerst</p>
         <div class="person-list" id="waiting-list"></div>
       </section>
-      <div class="privacy-note"><span aria-hidden="true">◈</span> Daten bleiben lokal auf diesem Gerät.</div>
+      <section class="queue-section left-section" id="left-drop" data-drop="left">
+        <div class="section-heading">
+          <div class="section-symbol left-symbol" aria-hidden="true">↩</div>
+          <div><p class="eyebrow">HEUTE</p><h2>Gegangen <span id="left-total">0</span></h2></div>
+        </div>
+        <p class="drop-hint">Hier ablegen beendet die Session</p>
+        <div class="person-list" id="left-list"></div>
+      </section>
+      <div class="privacy-note"><span aria-hidden="true">◈</span><div>Daten bleiben lokal auf diesem Gerät.<br><span id="lan-url"></span></div></div>
     </aside>
   </main>
 
@@ -106,14 +127,14 @@
       <input class="text-field" id="player-game" name="game" list="game-options" maxlength="100" placeholder="Später festlegen">
       <datalist id="game-options"></datalist>
       <p class="form-error" id="form-error" role="alert"></p>
-      <div class="modal-actions"><button class="cancel-button" type="button" id="cancel-modal">Abbrechen</button><button class="submit-button" id="submit-session" type="submit">Session starten <span aria-hidden="true">→</span></button></div>
+      <div class="modal-actions"><button class="delete-button" type="button" id="delete-session" hidden>Person löschen</button><button class="cancel-button" type="button" id="cancel-modal">Abbrechen</button><button class="submit-button" id="submit-session" type="submit">Session starten <span aria-hidden="true">→</span></button></div>
     </form>
   </dialog>
   <dialog id="room-editor" class="user-modal editor-modal">
     <div class="editor-content">
       <div class="modal-topline"><p class="eyebrow">KONFIGURATION</p><button class="icon-close" type="button" id="close-editor" aria-label="Schließen">×</button></div>
       <h2>Raumeditor</h2>
-      <p class="modal-subtitle">Raumnamen, Anordnung und verfügbare Spiele verwalten.</p>
+      <p class="modal-subtitle">Raumnamen, Form und Standardspiele verwalten. Anordnung und Größe direkt auf der Übersicht per Ziehen ändern (Name = verschieben, Ecke unten rechts = Größe).</p>
       <div class="editor-section-heading"><h3>Räume</h3><button class="add-room-button" id="add-room" type="button">+ Raum</button></div>
       <div class="room-editor-list" id="room-editor-list"></div>
       <label class="field-label" for="default-games">Standardspiele & Apps</label>

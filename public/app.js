@@ -41,7 +41,8 @@ function renderStation(station) {
   const shape = station.shape === 'circle' ? ' room-circle' : station.shape === 'wide' ? ' room-wide' : '';
   const cards = people.map((person) => renderStationUser(person)).join('');
   return `<article class="station-card${people.length ? ' occupied' : ''}${full ? ' overtime' : ''}${shape}" data-station="${escapeHtml(station.id)}" data-drop="station" style="--room-col:${station.gridColumn};--room-row:${station.gridRow};--room-colspan:${station.columnSpan};--room-rowspan:${station.rowSpan}">
-    <div class="station-top"><p class="station-name">${escapeHtml(station.name)}</p><span class="station-indicator"></span></div>
+    <span class="room-resize" data-resize="${escapeHtml(station.id)}" title="Ziehen zum Vergrößern" aria-hidden="true"></span>
+    <div class="station-top" data-move="${escapeHtml(station.id)}" title="Ziehen zum Verschieben"><p class="station-name">${escapeHtml(station.name)}</p><span class="station-indicator"></span></div>
     <div class="station-people">${cards || '<p class="station-empty">Noch niemand hier</p>'}</div>
     <button class="add-person" type="button" data-action="add" data-station="${escapeHtml(station.id)}">+ Person</button>
   </article>`;
@@ -60,6 +61,14 @@ function renderStationUser(person) {
   </div>`;
 }
 
+function renderLeftPerson(person) {
+  return `<article class="person-card left-card" draggable="true" data-session="${person.id}" data-id="${person.id}">
+    <div class="person-top"><div class="person-name"><span>${escapeHtml(person.name)}</span><button class="edit-user" type="button" data-action="edit" data-id="${person.id}" aria-label="${escapeHtml(person.name)} bearbeiten" title="Person bearbeiten">⚙</button></div><span class="mini-timer">${Math.floor(person.playedSeconds / 60)} Min.</span></div>
+    <div class="person-meta"><span>${escapeHtml(person.ageLabel)} · ${escapeHtml(person.game || 'Spiel offen')}</span><span>${person.gender}</span></div>
+    <button class="queue-action" type="button" data-action="wait" data-id="${person.id}">Wieder da → Warteraum</button>
+  </article>`;
+}
+
 function renderPerson(person, type) {
   const isWaiting = type === 'waiting';
   const attention = isWaiting && !person.visitedToday;
@@ -75,7 +84,7 @@ function renderPerson(person, type) {
 
 function render() {
   const data = state.data;
-  if (!data) return;
+  if (!data || state.dragging) return;
   document.querySelector('#current-date').textContent = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(`${data.date}T12:00:00`));
   document.querySelector('#active-count').textContent = data.summary.active;
   document.querySelector('#pause-count').textContent = data.summary.pause;
@@ -83,7 +92,9 @@ function render() {
   document.querySelector('#pause-total').textContent = data.pause.length;
   document.querySelector('#waiting-total').textContent = data.waiting.length;
   grid.innerHTML = data.stations.map(renderStation).join('');
-  document.querySelector('#game-tags').innerHTML = data.games.map((game) => `<button class="game-tag ${data.defaultGames.includes(game) ? 'default-game' : ''}" type="button" draggable="true" data-game="${escapeHtml(game)}">${escapeHtml(game)}${data.defaultGames.includes(game) ? '<span title="Standardspiel">·</span>' : ''}</button>`).join('') || '<span class="queue-empty">Noch keine Spiele gespeichert.</span>';
+  document.querySelector('#game-tags').innerHTML = data.games.map((game) => `<div class="game-tag ${data.defaultGames.includes(game) ? 'default-game' : ''}" draggable="true" data-game="${escapeHtml(game)}" title="${escapeHtml(game)}"><span class="game-name">${escapeHtml(game)}</span><button class="game-delete" type="button" data-action="delete-game" aria-label="${escapeHtml(game)} löschen" title="Spiel löschen">×</button></div>`).join('') || '<span class="queue-empty">Noch keine Spiele gespeichert.</span>';
+  document.querySelector('#left-total').textContent = data.left.length;
+  document.querySelector('#left-list').innerHTML = data.left.length ? data.left.map(renderLeftPerson).join('') : '<div class="queue-empty">Heute ist noch niemand gegangen.</div>';
   document.querySelector('#pause-list').innerHTML = data.pause.length ? data.pause.map((person) => renderPerson(person, 'pause')).join('') : '<div class="queue-empty">Niemand macht gerade Pause.</div>';
   document.querySelector('#waiting-list').innerHTML = data.waiting.length ? data.waiting.map((person) => renderPerson(person, 'waiting')).join('') : '<div class="queue-empty">Der Warteraum ist leer.</div>';
   wireDraggableElements();
@@ -93,9 +104,11 @@ async function refresh() {
   try {
     const response = await request('/api/state');
     state.data = await response.json();
+    document.querySelector('#offline').hidden = true;
     render();
   } catch (error) {
-    showToast(error.message);
+    if (error instanceof TypeError) document.querySelector('#offline').hidden = false; // fetch failed: server is down
+    else showToast(error.message);
   }
 }
 
@@ -113,12 +126,13 @@ function openModal(station) {
   document.querySelector('#modal-station').textContent = target?.name || 'Warteraum';
   document.querySelector('#submit-session').innerHTML = station ? 'Session starten <span aria-hidden="true">→</span>' : 'In Warteliste aufnehmen <span aria-hidden="true">→</span>';
   document.querySelector('#form-error').textContent = '';
+  document.querySelector('#delete-session').hidden = true;
   modal.showModal();
   document.querySelector('#player-name').focus();
 }
 
 function openEditModal(id) {
-  const person = [...state.data.stations.flatMap((room) => room.sessions), ...state.data.pause, ...state.data.waiting].find((item) => item.id === Number(id));
+  const person = [...state.data.stations.flatMap((room) => room.sessions), ...state.data.pause, ...state.data.waiting, ...state.data.left].find((item) => item.id === Number(id));
   if (!person) return;
   state.editingSession = person;
   form.reset();
@@ -132,6 +146,9 @@ function openEditModal(id) {
   form.querySelector(`[name="gender"][value="${person.gender}"]`).checked = true;
   form.elements.over16.checked = person.over16;
   form.elements.game.value = person.game;
+  document.querySelector('#form-error').textContent = '';
+  document.querySelector('#delete-session').hidden = false;
+  document.querySelector('#submit-session').innerHTML = 'Speichern <span aria-hidden="true">→</span>';
   updateOver16Visibility();
   modal.showModal();
 }
@@ -181,6 +198,7 @@ function wireDraggableElements() {
         if (roomTarget?.dataset.drop === 'pause') await request(`/api/sessions/${id}/pause`, { method: 'POST' });
         else if (roomTarget?.dataset.drop === 'station') await request(`/api/sessions/${id}/assign`, { method: 'POST', body: JSON.stringify({ station: roomTarget.dataset.station }) });
         else if (roomTarget?.dataset.drop === 'waiting') await request(`/api/sessions/${id}/wait`, { method: 'POST' });
+        else if (roomTarget?.dataset.drop === 'left') await request(`/api/sessions/${id}/finish`, { method: 'POST' });
         await refresh();
       } catch (error) { showToast(error.message); }
     });
@@ -231,6 +249,123 @@ document.querySelector('#waiting-list').addEventListener('click', (event) => {
     .then(refresh).catch((error) => showToast(error.message));
 });
 
+document.querySelector('#left-list').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-action]');
+  if (!button) return;
+  if (button.dataset.action === 'edit') return openEditModal(button.dataset.id);
+  try { await request(`/api/sessions/${button.dataset.id}/wait`, { method: 'POST' }); await refresh(); }
+  catch (error) { showToast(error.message); }
+});
+
+document.querySelector('#game-tags').addEventListener('click', async (event) => {
+  const button = event.target.closest('[data-action="delete-game"]');
+  if (!button) return;
+  const game = button.closest('[data-game]').dataset.game;
+  if (!window.confirm(`Spiel „${game}“ aus der Liste löschen?`)) return;
+  try { await request(`/api/games/${encodeURIComponent(game)}`, { method: 'DELETE' }); await refresh(); }
+  catch (error) { showToast(error.message); }
+});
+
+document.querySelector('#delete-session').addEventListener('click', async () => {
+  const person = state.editingSession;
+  if (!person || !window.confirm(`„${person.name}“ endgültig löschen? Der Eintrag taucht dann auch nicht im Tagesexport auf.`)) return;
+  try {
+    await request(`/api/sessions/${person.id}`, { method: 'DELETE' });
+    modal.close();
+    state.editingSession = null;
+    await refresh();
+  } catch (error) { document.querySelector('#form-error').textContent = error.message; }
+});
+
+// Rooms: drag the name bar to move, the corner to resize. Saved on release.
+function gridCellAt(x, y) {
+  const rect = grid.getBoundingClientRect();
+  const style = getComputedStyle(grid);
+  const pick = (tracks, gap, offset, extra) => {
+    const sizes = tracks.split(' ').map(parseFloat);
+    let edge = 0;
+    for (let index = 0; index < sizes.length; index += 1) {
+      edge += sizes[index] + gap;
+      if (offset < edge) return index + 1;
+    }
+    return sizes.length + extra; // below the last row: open a new one
+  };
+  return {
+    col: Math.min(8, Math.max(1, pick(style.gridTemplateColumns, parseFloat(style.columnGap) || 0, x - rect.left, 0))),
+    row: Math.min(30, Math.max(1, pick(style.gridTemplateRows, parseFloat(style.rowGap) || 0, y - rect.top, 1)))
+  };
+}
+
+const overlaps = (a, b) => a.gridColumn < b.gridColumn + b.columnSpan && b.gridColumn < a.gridColumn + a.columnSpan && a.gridRow < b.gridRow + b.rowSpan && b.gridRow < a.gridRow + a.rowSpan;
+
+// Keeps `fixed` where it is and shifts every room that collides (directly or in a chain) downward.
+// Returns only the rooms that moved.
+function pushDown(fixed, rooms) {
+  const settled = [fixed];
+  const moved = [];
+  for (const original of [...rooms].sort((a, b) => a.gridRow - b.gridRow || a.gridColumn - b.gridColumn)) {
+    const room = { ...original };
+    let blocker;
+    while ((blocker = settled.find((entry) => overlaps(entry, room)))) room.gridRow = blocker.gridRow + blocker.rowSpan;
+    settled.push(room);
+    if (room.gridRow !== original.gridRow) moved.push(room);
+  }
+  return moved;
+}
+
+const saveRoom = (room) => request(`/api/rooms/${room.id}`, { method: 'PUT', body: JSON.stringify(room) });
+
+grid.addEventListener('pointerdown', (event) => {
+  const handle = event.target.closest('[data-move], [data-resize]');
+  if (!handle || event.button !== 0 || matchMedia('(max-width: 1120px)').matches) return; // small screens auto-flow the grid
+  const mode = handle.dataset.move ? 'move' : 'resize';
+  const room = state.data.stations.find((entry) => entry.id === (handle.dataset.move || handle.dataset.resize));
+  const card = handle.closest('.station-card');
+  const next = { ...room };
+  event.preventDefault();
+  handle.setPointerCapture(event.pointerId);
+  state.dragging = true;
+  card.classList.add('room-dragging');
+  const onMove = (moveEvent) => {
+    const cell = gridCellAt(moveEvent.clientX, moveEvent.clientY);
+    if (mode === 'move') { next.gridColumn = cell.col; next.gridRow = cell.row; }
+    else { next.columnSpan = Math.max(1, cell.col - room.gridColumn + 1); next.rowSpan = Math.max(1, cell.row - room.gridRow + 1); }
+    card.style.setProperty('--room-col', next.gridColumn);
+    card.style.setProperty('--room-row', next.gridRow);
+    card.style.setProperty('--room-colspan', next.columnSpan);
+    card.style.setProperty('--room-rowspan', next.rowSpan);
+  };
+  const onUp = async () => {
+    handle.removeEventListener('pointermove', onMove);
+    state.dragging = false;
+    card.classList.remove('room-dragging');
+    const changed = ['gridColumn', 'gridRow', 'columnSpan', 'rowSpan'].some((key) => next[key] !== room[key]);
+    try {
+      if (changed) {
+        const others = state.data.stations.filter((entry) => entry.id !== room.id);
+        // Dropped onto another room's corner: swap places, if both still fit.
+        const other = mode === 'move' && others.find((entry) => entry.gridColumn === next.gridColumn && entry.gridRow === next.gridRow);
+        const swapped = other && { ...other, gridColumn: room.gridColumn, gridRow: room.gridRow };
+        const swapFits = swapped && !overlaps(next, swapped) && others.every((entry) => entry.id === other.id || (!overlaps(entry, next) && !overlaps(entry, swapped)));
+        // Otherwise: whatever is in the way gets pushed down.
+        const moved = swapFits ? [swapped] : pushDown(next, others);
+        for (const entry of moved) await saveRoom(entry);
+        await saveRoom(next);
+      }
+    } catch (error) { showToast(error.message); }
+    await refresh();
+  };
+  handle.addEventListener('pointermove', onMove);
+  handle.addEventListener('pointerup', onUp, { once: true });
+  handle.addEventListener('pointercancel', onUp, { once: true });
+});
+
+document.querySelector('#reset-layout').addEventListener('click', async () => {
+  if (!window.confirm('Alle Räume wieder in der Originalanordnung platzieren?')) return;
+  try { await request('/api/rooms/reset-layout', { method: 'POST' }); await refresh(); showToast('Anordnung zurückgesetzt.'); }
+  catch (error) { showToast(error.message); }
+});
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   const payload = Object.fromEntries(new FormData(form).entries());
@@ -278,7 +413,7 @@ document.querySelector('#close-day').addEventListener('click', async () => {
     link.download = filename;
     link.click();
     URL.revokeObjectURL(link.href);
-    showToast('Tagesabschluss abgeschlossen. CSV wurde heruntergeladen.');
+    showToast(`Tagesabschluss abgeschlossen. CSV gespeichert in ${decodeURIComponent(response.headers.get('X-Saved-To') || 'exporte')}.`);
     await refresh();
   } catch (error) { showToast(error.message); }
   finally { button.classList.remove('is-loading'); }
@@ -297,10 +432,6 @@ function renderRoomEditor() {
   document.querySelector('#default-games').value = state.data.defaultGames.join('\n');
   document.querySelector('#room-editor-list').innerHTML = state.data.stations.map((room) => `<article class="room-editor-row" data-room-id="${escapeHtml(room.id)}">
     <label>Name<input name="name" value="${escapeHtml(room.name)}" maxlength="50" required></label>
-    <label>Spalte<input name="gridColumn" type="number" min="1" max="8" value="${room.gridColumn}"></label>
-    <label>Reihe<input name="gridRow" type="number" min="1" max="8" value="${room.gridRow}"></label>
-    <label>Breite<input name="columnSpan" type="number" min="1" max="8" value="${room.columnSpan}"></label>
-    <label>Höhe<input name="rowSpan" type="number" min="1" max="8" value="${room.rowSpan}"></label>
     <label>Form<select name="shape"><option value="normal" ${room.shape === 'normal' ? 'selected' : ''}>Eckig</option><option value="circle" ${room.shape === 'circle' ? 'selected' : ''}>Kreis</option><option value="wide" ${room.shape === 'wide' ? 'selected' : ''}>Breit</option></select></label>
     <div class="room-editor-actions"><button class="room-save" type="button" data-action="save-room">Speichern</button><button class="room-delete" type="button" data-action="delete-room" title="Raum löschen">×</button></div>
   </article>`).join('');
@@ -319,7 +450,7 @@ document.querySelector('#room-editor-list').addEventListener('click', async (eve
   try {
     if (button.dataset.action === 'save-room') {
       const fields = Object.fromEntries([...row.querySelectorAll('input, select')].map((input) => [input.name, input.value]));
-      await request(`/api/rooms/${row.dataset.roomId}`, { method: 'PUT', body: JSON.stringify(fields) });
+      await saveRoom({ ...state.data.stations.find((room) => room.id === row.dataset.roomId), ...fields });
     } else if (button.dataset.action === 'delete-room') {
       if (!window.confirm(`Raum „${row.querySelector('[name="name"]').value}“ löschen?`)) return;
       await request(`/api/rooms/${row.dataset.roomId}`, { method: 'DELETE' });
@@ -370,6 +501,21 @@ setInterval(() => {
   });
 }, 1000);
 
+async function checkReminder() {
+  try {
+    const info = await (await request('/api/reminder')).json();
+    document.querySelector('#lan-url').textContent = info.lanUrls.length ? `Leseansicht im LAN: ${info.lanUrls[0]}` : '';
+    document.querySelector('#reminder-link').href = `/statistik?from=${info.from}&to=${info.to}`;
+    document.querySelector('#reminder').hidden = !info.due || sessionStorage.getItem('reminder-later') === info.to;
+  } catch { /* reminder is optional */ }
+}
+document.querySelector('#reminder-later').addEventListener('click', async () => {
+  const info = await (await request('/api/reminder')).json();
+  sessionStorage.setItem('reminder-later', info.to); // hidden until the browser is restarted
+  document.querySelector('#reminder').hidden = true;
+});
+
 loadGames();
+checkReminder();
 refresh();
 setInterval(refresh, 15000);

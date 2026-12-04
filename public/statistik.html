@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spielzeit · Statistik</title>
+  <style>
+    :root { --aqua: #8acbc1; --navy: #2e4053; --lemon: #f1ea75; --line: #d6e5e0; --muted: #6f7e84; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fbfcfa; color: var(--navy); font: 14px/1.4 Roboto, system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 32px; border-bottom: 2px solid var(--aqua); background: white; }
+    h1 { margin: 0; font-size: 22px; font-weight: 500; }
+    h2 { margin: 28px 0 10px; font-size: 15px; font-weight: 500; }
+    .kicker { margin: 0; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 1.1px; }
+    a.back { color: var(--navy); font-weight: 700; text-decoration: none; }
+    main { max-width: 1100px; padding: 24px 32px 40px; }
+    .controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+    label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 11px; font-weight: 700; }
+    input { height: 36px; padding: 0 8px; border: 1px solid #d7e0dd; border-radius: 3px; background: white; color: var(--navy); font: inherit; }
+    button { height: 36px; padding: 0 14px; border: 1px solid #b8d8d1; border-radius: 3px; background: #edf7f4; color: #366e65; font: inherit; font-weight: 700; cursor: pointer; }
+    button.primary { border: 0; background: var(--navy); color: white; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 22px; }
+    .tile { padding: 12px 14px; border: 1px solid var(--line); border-radius: 3px; background: white; }
+    .tile strong { display: block; font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .tile span { color: var(--muted); font-size: 11px; }
+    table { width: 100%; border-collapse: collapse; background: white; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }
+    th:first-child, td:first-child { text-align: left; }
+    th { color: var(--muted); font-size: 11px; }
+    tfoot td { font-weight: 700; }
+    .status { min-height: 18px; margin-top: 10px; color: #366e65; font-size: 12px; }
+    .empty { padding: 20px 10px; color: var(--muted); text-align: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><p class="kicker">SPIELZEIT · AUSWERTUNG</p><h1>Statistik</h1></div>
+    <a class="back" href="/">← Zum Dashboard</a>
+  </header>
+  <main>
+    <div class="controls">
+      <label>Von<input type="date" id="from"></label>
+      <label>Bis<input type="date" id="to"></label>
+      <button type="button" data-range="week">Diese Woche</button>
+      <button type="button" data-range="month">Dieser Monat</button>
+      <button type="button" data-range="year">Dieses Jahr</button>
+      <button type="button" class="primary" id="export">CSV exportieren</button>
+    </div>
+    <p class="status" id="status"></p>
+    <div class="tiles" id="tiles"></div>
+    <h2>Pro Tag</h2>
+    <table>
+      <thead><tr><th>Datum</th><th>Besuche</th><th>U12</th><th>Ü12</th><th>davon Ü16</th><th>m</th><th>w</th><th>d</th><th>Spielzeit</th></tr></thead>
+      <tbody id="days"></tbody>
+      <tfoot id="total"></tfoot>
+    </table>
+    <h2>Meistgespielte Spiele</h2>
+    <table><thead><tr><th>Spiel</th><th>Gespielt von</th></tr></thead><tbody id="games"></tbody></table>
+  </main>
+  <script src="/statistik.js" defer></script>
+</body>
+</html>

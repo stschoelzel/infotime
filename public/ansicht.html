@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spielzeit · Leseansicht</title>
+  <style>
+    :root { --aqua: #8acbc1; --navy: #2e4053; --lemon: #f1ea75; --coral: #ef7983; --line: #d6e5e0; --muted: #6f7e84; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fbfcfa; color: var(--navy); font: 16px/1.4 Roboto, system-ui, sans-serif; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 28px; border-bottom: 2px solid var(--aqua); background: white; }
+    h1 { margin: 0; font-size: 22px; font-weight: 500; }
+    .kicker { margin: 0; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 1.1px; }
+    .summary { display: flex; gap: 22px; font-size: 14px; color: var(--muted); }
+    .summary strong { display: block; color: var(--navy); font-size: 22px; font-weight: 500; }
+    main { padding: 20px 28px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; letter-spacing: .8px; text-align: left; text-transform: uppercase; }
+    td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .clock { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .countdown { font-variant-numeric: tabular-nums; font-weight: 700; }
+    .name { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+    .badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; }
+    .spielt { background: #dff1ed; color: #2e635b; }
+    .Pause { background: #e4eef9; color: #3b5b7e; }
+    .wartet { background: #fbf7c9; color: #746d28; }
+    tr.soon td { background: #fff8e1; }
+    tr.over td { background: #f8d8d9; }
+    tr.over .countdown { color: #a93240; }
+    .empty { padding: 40px 10px; color: var(--muted); text-align: center; }
+    .note { margin-top: 16px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 640px) { header, main { padding: 14px; } .hide-sm { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><p class="kicker">SPIELZEIT · NUR LESEN</p><h1 id="date">Übersicht</h1></div>
+    <div class="summary"><div><strong id="active">0</strong>spielen</div><div><strong id="pause">0</strong>Pause</div><div><strong id="waiting">0</strong>warten</div></div>
+  </header>
+  <main>
+    <table>
+      <thead><tr><th>Uhrzeit</th><th>Noch</th><th>Name</th><th>Was passiert</th><th class="hide-sm">Ort</th></tr></thead>
+      <tbody id="rows"><tr><td colspan="5" class="empty">Lade …</td></tr></tbody>
+    </table>
+    <p class="note">Sortiert nach der nächsten Änderung. Aktualisiert sich automatisch, Änderungen nur am Hauptrechner.</p>
+  </main>
+  <script src="/ansicht.js" defer></script>
+</body>
+</html>

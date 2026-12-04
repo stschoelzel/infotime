@@ -3,11 +3,17 @@ const fs = require('node:fs');
 const express = require('express');
 const Database = require('better-sqlite3');
 
+const os = require('node:os');
+const { exec } = require('node:child_process');
+
 const app = express();
 const port = Number(process.env.PORT || 3000);
-const host = '127.0.0.1';
+// 0.0.0.0 so other PCs in the LAN can open the read-only /ansicht; everything else stays local-only (see guard below).
+const host = process.env.HOST || '0.0.0.0';
 const dataDirectory = path.join(__dirname, 'data');
+const exportDirectory = process.env.EXPORT_DIR || path.join(__dirname, 'exporte');
 fs.mkdirSync(dataDirectory, { recursive: true });
+fs.mkdirSync(exportDirectory, { recursive: true });
 
 const db = new Database(process.env.DB_PATH || path.join(dataDirectory, 'spielzeiten.sqlite'));
 db.pragma('journal_mode = WAL');
@@ -90,8 +96,24 @@ function getDefaultGames() {
   return JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'default_games'").get().value);
 }
 
+// Other LAN devices may only read the overview. Dashboard, stats and every change stay on this PC.
+const remoteAllowed = new Set(['/ansicht', '/ansicht.html', '/ansicht.js', '/api/overview']);
+const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+app.use((req, res, next) => {
+  if (isLocal(req)) return next();
+  if (req.method === 'GET' && remoteAllowed.has(req.path)) return next();
+  if (req.method === 'GET' && req.path === '/') return res.redirect('/ansicht');
+  res.status(403).json({ error: 'Von anderen Geräten ist nur die Leseansicht /ansicht erreichbar.' });
+});
+
 app.use(express.json({ limit: '32kb' }));
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+
+function lanUrls() {
+  return Object.values(os.networkInterfaces()).flat()
+    .filter((entry) => entry && entry.family === 'IPv4' && !entry.internal)
+    .map((entry) => `http://${entry.address}:${port}/ansicht`);
+}
 
 function localDate(timestamp = Date.now()) {
   const date = new Date(timestamp);
@@ -147,8 +169,20 @@ function settlePauseTimers(now = Date.now()) {
   }
 }
 
+// Timers are timestamps in the DB, so they survive closing the app. Only sessions nobody finished
+// before midnight need settling: we assume they stopped when their time ran out (overtime unknown).
+function closeStaleSessions(now = Date.now()) {
+  const stale = db.prepare("SELECT * FROM sessions WHERE date < ? AND status != 'completed'").all(localDate(now));
+  const close = db.prepare("UPDATE sessions SET status = 'completed', played_seconds = ?, timer_started_at = NULL, pause_started_at = NULL WHERE id = ?");
+  for (const row of stale) {
+    const played = row.played_seconds + Math.min(activeElapsed(row, now), Math.max(0, row.remaining_seconds));
+    close.run(played, row.id);
+  }
+}
+
 function getState() {
   const now = Date.now();
+  closeStaleSessions(now);
   settlePauseTimers(now);
   const today = localDate(now);
   const rows = db.prepare('SELECT * FROM sessions WHERE date = ? AND status != ? ORDER BY created_at').all(today, 'completed');
@@ -165,6 +199,7 @@ function getState() {
     stations: getRooms().map((room) => ({ ...room, sessions: byStation.get(room.id) || [] })),
     pause: sessions.filter((session) => session.status === 'pause'),
     waiting: sessions.filter((session) => session.status === 'waiting'),
+    left: db.prepare('SELECT * FROM sessions WHERE date = ? AND status = ? ORDER BY id DESC').all(today, 'completed').map((row) => getPublicSession(row, now)),
     games: [...new Set([...getDefaultGames(), ...gamesPlayed])],
     defaultGames: getDefaultGames(),
     summary: {
@@ -182,7 +217,7 @@ function sendError(res, status, message) {
 app.get('/api/state', (req, res) => res.json(getState()));
 
 app.get('/api/games', (req, res) => {
-  const games = db.prepare('SELECT DISTINCT game FROM sessions WHERE game != ? ORDER BY game COLLATE NOCASE').all('');
+  const games = db.prepare('SELECT DISTINCT game FROM played_games WHERE game != ? ORDER BY game COLLATE NOCASE').all('');
   res.json([...new Set([...getDefaultGames(), ...games.map((entry) => entry.game)])]);
 });
 
@@ -261,7 +296,7 @@ app.post('/api/sessions/:id/adjust-pause', (req, res) => {
 
 app.patch('/api/sessions/:id', (req, res) => {
   const id = Number(req.params.id);
-  const row = db.prepare('SELECT * FROM sessions WHERE id = ? AND date = ? AND status != ?').get(id, localDate(), 'completed');
+  const row = db.prepare('SELECT * FROM sessions WHERE id = ? AND date = ?').get(id, localDate());
   if (!row) return sendError(res, 404, 'Session nicht gefunden.');
   const { name, ageGroup, over16, gender, game } = req.body || {};
   if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'Bitte einen Namen eingeben.');
@@ -300,7 +335,8 @@ app.put('/api/rooms/:id', (req, res) => {
   const { name, gridColumn, gridRow, columnSpan, rowSpan, shape } = req.body || {};
   if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'Bitte einen Raumnamen eingeben.');
   const coords = [gridColumn, gridRow, columnSpan, rowSpan].map(Number);
-  if (coords.some((value) => !Number.isInteger(value) || value < 1 || value > 8)) return sendError(res, 400, 'Raumposition und Größe müssen zwischen 1 und 8 liegen.');
+  // Rows can grow when rooms get pushed down; columns stay within the 5-column board (+ a few spare).
+  if (coords.some((value) => !Number.isInteger(value) || value < 1 || value > 30)) return sendError(res, 400, 'Raumposition und Größe müssen zwischen 1 und 30 liegen.');
   if (!['normal', 'circle', 'wide'].includes(shape)) return sendError(res, 400, 'Ungültige Raumform.');
   const result = db.prepare('UPDATE rooms SET name = ?, grid_column = ?, grid_row = ?, column_span = ?, row_span = ?, shape = ? WHERE id = ?')
     .run(name.trim(), ...coords, shape, id);
@@ -313,6 +349,27 @@ app.delete('/api/rooms/:id', (req, res) => {
   if (inUse) return sendError(res, 409, 'Dieser Raum wird in Session-Daten verwendet und kann nicht gelöscht werden.');
   const result = db.prepare('DELETE FROM rooms WHERE id = ?').run(req.params.id);
   if (!result.changes) return sendError(res, 404, 'Raum nicht gefunden.');
+  res.json({ ok: true });
+});
+
+app.post('/api/rooms/reset-layout', (req, res) => {
+  const reset = db.prepare('UPDATE rooms SET grid_column = ?, grid_row = ?, column_span = ?, row_span = ?, shape = ? WHERE id = ?');
+  db.transaction(() => {
+    for (const room of defaultRooms) reset.run(room.grid_column, room.grid_row, room.column_span, room.row_span, room.shape, room.id);
+  })();
+  res.json({ ok: true });
+});
+
+app.delete('/api/games/:name', (req, res) => {
+  const name = req.params.name;
+  db.prepare("UPDATE settings SET value = ? WHERE key = 'default_games'").run(JSON.stringify(getDefaultGames().filter((game) => game !== name)));
+  db.prepare('DELETE FROM played_games WHERE game = ?').run(name);
+  res.json({ ok: true });
+});
+
+app.delete('/api/sessions/:id', (req, res) => {
+  const result = db.prepare('DELETE FROM sessions WHERE id = ? AND date = ?').run(Number(req.params.id), localDate());
+  if (!result.changes) return sendError(res, 404, 'Session nicht gefunden.');
   res.json({ ok: true });
 });
 
@@ -336,7 +393,7 @@ app.post('/api/sessions/:id/finish', (req, res) => {
 
 app.post('/api/sessions/:id/wait', (req, res) => {
   const id = Number(req.params.id);
-  const row = db.prepare('SELECT * FROM sessions WHERE id = ? AND date = ? AND status IN (?, ?)').get(id, localDate(), 'active', 'pause');
+  const row = db.prepare('SELECT * FROM sessions WHERE id = ? AND date = ? AND status IN (?, ?, ?)').get(id, localDate(), 'active', 'pause', 'completed');
   if (!row) return sendError(res, 404, 'Session kann nicht in den Warteraum verschoben werden.');
   const now = Date.now();
   const elapsed = activeElapsed(row, now);
@@ -353,9 +410,10 @@ function csvEscape(value) {
   return `"${text.replaceAll('"', '""')}"`;
 }
 
-function makeDailyCsv(date) {
+// persist=false: pseudonyms only in the output (used for today's rows in range exports, so names stay usable until Tagesabschluss).
+function pseudonymizeDay(date, persist = true) {
   const rows = db.prepare('SELECT * FROM sessions WHERE date = ? ORDER BY id').all(date);
-  const updateName = db.prepare('UPDATE sessions SET player_name = ?, anonymized = 1 WHERE id = ?');
+  const updateName = persist ? db.prepare('UPDATE sessions SET player_name = ?, anonymized = 1 WHERE id = ?') : { run() {} };
   const counts = new Map();
   const anonymize = db.transaction(() => {
     for (const row of rows) {
@@ -379,11 +437,15 @@ function makeDailyCsv(date) {
     }
   });
   anonymize();
+  return rows;
+}
 
+function makeCsv(rows) {
+  const rooms = getRooms();
   const header = ['Datum', 'Pseudonym', 'Alter', 'Geschlecht', 'Station', 'Spiel', 'Gesamte Spielzeit'];
   const lines = rows.map((row) => {
     const total = row.played_seconds + activeElapsed(row, Date.now());
-    const stationName = getRooms().find((station) => station.id === row.station)?.name || defaultRooms.find((station) => station.id === row.station)?.name || '—';
+    const stationName = rooms.find((station) => station.id === row.station)?.name || defaultRooms.find((station) => station.id === row.station)?.name || '—';
     const ageLabel = `${row.age_group || (row.age < 12 ? 'U12' : 'Ü12')}${row.over_16 ? ' · Ü16' : ''}`;
     return [row.date, row.player_name, ageLabel, row.gender, stationName, row.game, `${Math.floor(total / 60)} Min.`]
       .map(csvEscape).join(';');
@@ -391,12 +453,81 @@ function makeDailyCsv(date) {
   return `\uFEFF${[header.map(csvEscape).join(';'), ...lines].join('\r\n')}`;
 }
 
+// Every export is also written into the app folder (exporte/), so the data stays on this PC even if the download is lost.
+function sendCsv(res, filename, csv) {
+  fs.writeFileSync(path.join(exportDirectory, filename), csv);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+  res.setHeader('X-Saved-To', encodeURIComponent(path.join(exportDirectory, filename)));
+  res.send(csv);
+}
+
 app.post('/api/day-close', (req, res) => {
   const date = localDate();
-  const csv = makeDailyCsv(date);
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="spielzeiten-${date}.csv"`);
-  res.send(csv);
+  sendCsv(res, `spielzeiten-${date}.csv`, makeCsv(pseudonymizeDay(date)));
+});
+
+const isDate = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+app.get('/api/stats', (req, res) => {
+  const { from, to } = req.query;
+  if (!isDate(from) || !isDate(to)) return sendError(res, 400, 'Bitte Start- und Enddatum angeben.');
+  const now = Date.now();
+  closeStaleSessions(now);
+  const rows = db.prepare('SELECT * FROM sessions WHERE date BETWEEN ? AND ? ORDER BY date').all(from, to);
+  const empty = () => ({ sessions: 0, u12: 0, ue12: 0, ue16: 0, m: 0, w: 0, d: 0, minutes: 0 });
+  const total = empty();
+  const days = new Map();
+  for (const row of rows) {
+    const day = days.get(row.date) || empty();
+    days.set(row.date, day);
+    for (const bucket of [day, total]) {
+      bucket.sessions += 1;
+      bucket[row.age_group === 'U12' ? 'u12' : 'ue12'] += 1;
+      if (row.over_16) bucket.ue16 += 1;
+      bucket[row.gender] += 1;
+      bucket.minutes += Math.floor((row.played_seconds + activeElapsed(row, now)) / 60);
+    }
+  }
+  const games = db.prepare('SELECT game, COUNT(*) AS count FROM played_games WHERE date BETWEEN ? AND ? GROUP BY game ORDER BY count DESC, game COLLATE NOCASE').all(from, to);
+  res.json({ from, to, total, days: [...days].map(([date, day]) => ({ date, ...day })), games });
+});
+
+app.post('/api/stats/export', (req, res) => {
+  const { from, to } = req.body || {};
+  if (!isDate(from) || !isDate(to) || from > to) return sendError(res, 400, 'Bitte einen gültigen Zeitraum angeben.');
+  const today = localDate();
+  closeStaleSessions();
+  const dates = db.prepare('SELECT DISTINCT date FROM sessions WHERE date BETWEEN ? AND ? ORDER BY date').all(from, to).map((row) => row.date);
+  // Past days are over: pseudonymize them for good. Today only in the output, names stay usable until Tagesabschluss.
+  const rows = dates.flatMap((date) => pseudonymizeDay(date, date < today));
+  db.prepare("INSERT INTO settings (key, value) VALUES ('last_export', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(today);
+  sendCsv(res, `spielzeiten-${from}_bis_${to}.csv`, makeCsv(rows));
+});
+
+// Reminder is due from Friday on, until an export happened on/after the most recent Friday.
+app.get('/api/reminder', (req, res) => {
+  const today = new Date(`${localDate()}T12:00:00`);
+  const friday = new Date(today);
+  friday.setDate(today.getDate() - ((today.getDay() + 2) % 7));
+  const monday = new Date(friday);
+  monday.setDate(friday.getDate() - 4);
+  const lastExport = db.prepare("SELECT value FROM settings WHERE key = 'last_export'").get()?.value || '';
+  const iso = (date) => localDate(date.getTime());
+  res.json({ due: lastExport < iso(friday), lastExport, from: iso(monday), to: localDate(), lanUrls: lanUrls() });
+});
+
+// Read-only overview for other PCs: who is where and when each timer runs out.
+app.get('/api/overview', (req, res) => {
+  const state = getState();
+  const now = Date.now();
+  const rooms = new Map(state.stations.map((room) => [room.id, room.name]));
+  const people = [
+    ...state.stations.flatMap((room) => room.sessions).map((person) => ({ name: person.name, status: 'spielt', place: rooms.get(person.station), changesAt: now + person.remainingSeconds * 1000 })),
+    ...state.pause.map((person) => ({ name: person.name, status: 'Pause', place: 'Pausenraum', changesAt: now + person.pauseRemainingSeconds * 1000 })),
+    ...state.waiting.map((person) => ({ name: person.name, status: 'wartet', place: 'Warteraum', changesAt: null }))
+  ].sort((a, b) => (a.changesAt ?? Infinity) - (b.changesAt ?? Infinity));
+  res.json({ now, date: state.date, people, summary: state.summary });
 });
 
 app.get('/{*path}', (req, res, next) => {
@@ -409,8 +540,23 @@ app.use((error, req, res, next) => {
   res.status(500).json({ error: 'Interner Fehler.' });
 });
 
+const localUrl = `http://localhost:${port}`;
+const openBrowser = () => exec(`start "" "${localUrl}"`);
+
 const server = app.listen(port, host, () => {
-  console.log(`Spielzeit-Dashboard bereit: http://${host}:${port}`);
+  console.log(`Spielzeit-Dashboard bereit: ${localUrl}`);
+  for (const url of lanUrls()) console.log(`Leseansicht im LAN:       ${url}`);
+  console.log(`Exporte werden gespeichert in: ${exportDirectory}`);
+  console.log('Dieses Fenster offen lassen. Schließen beendet die App.');
+  if (process.argv.includes('--open')) openBrowser();
+});
+server.on('error', (error) => {
+  // Double-clicked start.bat while the app already runs: just open the browser.
+  if (error.code === 'EADDRINUSE' && process.argv.includes('--open')) {
+    console.log('Läuft bereits, öffne nur den Browser.');
+    openBrowser();
+    setTimeout(() => process.exit(0), 500);
+  } else throw error;
 });
 
 function close() {
