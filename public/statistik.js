@@ -1,3 +1,6 @@
+const devMode = new URLSearchParams(location.search).get('data'); // dev-only stress test, see dev-fixtures.js
+const devFixtures = devMode ? import('/dev-fixtures.js') : null;
+devFixtures?.then((module) => module.mountToggle(devMode));
 const fromInput = document.querySelector('#from');
 const toInput = document.querySelector('#to');
 const status = document.querySelector('#status');
@@ -20,9 +23,13 @@ const row = (label, entry) => `<tr><td>${label}</td><td>${entry.sessions}</td><t
 
 async function load() {
   if (!fromInput.value || !toInput.value) return;
-  const response = await fetch(`/api/stats?from=${fromInput.value}&to=${toInput.value}`);
-  const data = await response.json();
-  if (!response.ok) { status.textContent = data.error; return; }
+  let data;
+  if (devMode && devMode !== 'demo') data = (await devFixtures).stats(devMode, fromInput.value, toInput.value);
+  else {
+    const response = await fetch(`/api/stats?from=${fromInput.value}&to=${toInput.value}`);
+    data = await response.json();
+    if (!response.ok) { status.textContent = data.error; return; }
+  }
   const visitDays = data.days.length;
   document.querySelector('#tiles').innerHTML = [
     [data.total.sessions, 'Besuche'],

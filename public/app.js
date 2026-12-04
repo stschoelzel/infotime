@@ -1,4 +1,8 @@
 const state = { data: null, targetStation: null, editingSession: null, toastTimer: null };
+// Dev-only stress test: /?data=worst|empty|one|huge swaps in fixtures, /?data=demo shows just the toggle.
+const devMode = new URLSearchParams(location.search).get('data');
+const devFixtures = devMode ? import('/dev-fixtures.js') : null;
+devFixtures?.then((module) => module.mountToggle(devMode));
 const grid = document.querySelector('#station-grid');
 const modal = document.querySelector('#user-modal');
 const editor = document.querySelector('#room-editor');
@@ -102,8 +106,9 @@ function render() {
 
 async function refresh() {
   try {
-    const response = await request('/api/state');
-    state.data = await response.json();
+    state.data = devMode && devMode !== 'demo'
+      ? (await devFixtures).dashboardState(devMode)
+      : await (await request('/api/state')).json();
     document.querySelector('#offline').hidden = true;
     render();
   } catch (error) {

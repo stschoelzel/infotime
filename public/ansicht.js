@@ -1,4 +1,7 @@
 const view = { data: null, offset: 0 };
+const devMode = new URLSearchParams(location.search).get('data'); // dev-only stress test, see dev-fixtures.js
+const devFixtures = devMode ? import('/dev-fixtures.js') : null;
+devFixtures?.then((module) => module.mountToggle(devMode));
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const clock = (time) => new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit' }).format(time);
 
@@ -32,7 +35,7 @@ function render() {
 
 async function refresh() {
   try {
-    const data = await (await fetch('/api/overview')).json();
+    const data = devMode && devMode !== 'demo' ? (await devFixtures).overview(devMode) : await (await fetch('/api/overview')).json();
     view.offset = data.now - Date.now();
     view.data = data;
     render();
