@@ -210,6 +210,10 @@ function getState() {
   };
 }
 
+// Same limits as the form fields (maxlength), so imports or API calls can't sneak in longer values.
+const LIMITS = { name: 80, game: 100, room: 50 };
+const tooLong = (value, max) => typeof value === 'string' && value.trim().length > max;
+
 function sendError(res, status, message) {
   return res.status(status).json({ error: message });
 }
@@ -224,10 +228,12 @@ app.get('/api/games', (req, res) => {
 app.post('/api/sessions', (req, res) => {
   const { name, age, ageGroup, over16, gender, game = '', station, status = 'active' } = req.body || {};
   if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'Bitte einen Namen eingeben.');
+  if (tooLong(name, LIMITS.name)) return sendError(res, 400, `Der Name darf höchstens ${LIMITS.name} Zeichen haben.`);
   const normalizedAgeGroup = ['U12', 'Ü12'].includes(ageGroup) ? ageGroup : Number.isInteger(Number(age)) && Number(age) >= 6 && Number(age) <= 21 ? Number(age) < 12 ? 'U12' : 'Ü12' : null;
   if (!normalizedAgeGroup) return sendError(res, 400, 'Bitte U12 oder Ü12 auswählen.');
   if (!['m', 'w', 'd'].includes(gender)) return sendError(res, 400, 'Bitte ein Geschlecht auswaehlen.');
   if (typeof game !== 'string') return sendError(res, 400, 'Das Spiel muss Text sein.');
+  if (tooLong(game, LIMITS.game)) return sendError(res, 400, `Der Spielname darf höchstens ${LIMITS.game} Zeichen haben.`);
   if (!['active', 'waiting'].includes(status)) return sendError(res, 400, 'Ungültiger Startstatus.');
   if (status === 'active' && !getRooms().some((entry) => entry.id === station)) return sendError(res, 400, 'Diesen Raum gibt es nicht.');
 
@@ -300,9 +306,11 @@ app.patch('/api/sessions/:id', (req, res) => {
   if (!row) return sendError(res, 404, 'Session nicht gefunden.');
   const { name, ageGroup, over16, gender, game } = req.body || {};
   if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'Bitte einen Namen eingeben.');
+  if (tooLong(name, LIMITS.name)) return sendError(res, 400, `Der Name darf höchstens ${LIMITS.name} Zeichen haben.`);
   if (!['U12', 'Ü12'].includes(ageGroup)) return sendError(res, 400, 'Bitte U12 oder Ü12 auswählen.');
   if (!['m', 'w', 'd'].includes(gender)) return sendError(res, 400, 'Bitte ein Geschlecht auswählen.');
   if (game !== undefined && typeof game !== 'string') return sendError(res, 400, 'Das Spiel muss Text sein.');
+  if (tooLong(game, LIMITS.game)) return sendError(res, 400, `Der Spielname darf höchstens ${LIMITS.game} Zeichen haben.`);
   db.prepare('UPDATE sessions SET player_name = ?, age_group = ?, over_16 = ?, age = ?, gender = ?, game = ? WHERE id = ?')
     .run(name.trim(), ageGroup, ageGroup === 'Ü12' && over16 ? 1 : 0, ageGroup === 'U12' ? 11 : 12, gender, (game || '').trim(), id);
   if ((game || '').trim() && game.trim() !== row.game) db.prepare('INSERT INTO played_games (session_id, date, game, played_at) VALUES (?, ?, ?, ?)').run(id, row.date, game.trim(), Date.now());
@@ -313,6 +321,7 @@ app.post('/api/sessions/:id/game', (req, res) => {
   const id = Number(req.params.id);
   const { game } = req.body || {};
   if (typeof game !== 'string' || !game.trim()) return sendError(res, 400, 'Bitte ein Spiel auswählen.');
+  if (tooLong(game, LIMITS.game)) return sendError(res, 400, `Der Spielname darf höchstens ${LIMITS.game} Zeichen haben.`);
   const row = db.prepare('SELECT id, date, game FROM sessions WHERE id = ? AND date = ? AND status != ?').get(id, localDate(), 'completed');
   if (!row) return sendError(res, 404, 'Session nicht gefunden.');
   db.prepare('UPDATE sessions SET game = ? WHERE id = ?').run(game.trim(), id);
@@ -323,6 +332,7 @@ app.post('/api/sessions/:id/game', (req, res) => {
 app.post('/api/rooms', (req, res) => {
   const { name } = req.body || {};
   if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'Bitte einen Raumnamen eingeben.');
+  if (tooLong(name, LIMITS.room)) return sendError(res, 400, `Der Raumname darf höchstens ${LIMITS.room} Zeichen haben.`);
   const id = `room-${Date.now().toString(36)}`;
   const lastColumn = db.prepare('SELECT MAX(grid_column) AS max_col FROM rooms').get().max_col || 0;
   db.prepare('INSERT INTO rooms (id, name, grid_column, grid_row, column_span, row_span, shape) VALUES (?, ?, ?, 1, 1, 1, ?)')
@@ -334,6 +344,7 @@ app.put('/api/rooms/:id', (req, res) => {
   const id = req.params.id;
   const { name, gridColumn, gridRow, columnSpan, rowSpan, shape } = req.body || {};
   if (typeof name !== 'string' || !name.trim()) return sendError(res, 400, 'Bitte einen Raumnamen eingeben.');
+  if (tooLong(name, LIMITS.room)) return sendError(res, 400, `Der Raumname darf höchstens ${LIMITS.room} Zeichen haben.`);
   const coords = [gridColumn, gridRow, columnSpan, rowSpan].map(Number);
   // Rows can grow when rooms get pushed down; columns stay within the 5-column board (+ a few spare).
   if (coords.some((value) => !Number.isInteger(value) || value < 1 || value > 30)) return sendError(res, 400, 'Raumposition und Größe müssen zwischen 1 und 30 liegen.');
@@ -376,6 +387,7 @@ app.delete('/api/sessions/:id', (req, res) => {
 app.put('/api/default-games', (req, res) => {
   const games = req.body?.games;
   if (!Array.isArray(games) || games.some((game) => typeof game !== 'string')) return sendError(res, 400, 'Die Spiele müssen als Liste von Texten angegeben werden.');
+  if (games.some((game) => tooLong(game, LIMITS.game))) return sendError(res, 400, `Spielnamen dürfen höchstens ${LIMITS.game} Zeichen haben.`);
   const normalized = [...new Set(games.map((game) => game.trim()).filter(Boolean))].slice(0, 100);
   db.prepare("UPDATE settings SET value = ? WHERE key = 'default_games'").run(JSON.stringify(normalized));
   res.json({ games: normalized });

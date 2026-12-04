@@ -264,4 +264,12 @@ test('play time keeps running while the app is closed, and overnight sessions ge
 
   const stats = await (await fetch(`${baseUrl}/api/stats?from=${yesterdayIso}&to=${yesterdayIso}`)).json();
   assert.equal(stats.total.minutes, 60, 'forgotten session from yesterday is capped at its play time, not 24h');
+
+  const tooLongName = await fetch(`${baseUrl}/api/sessions`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'x'.repeat(81), ageGroup: 'U12', gender: 'w', station: 'pc-1' })
+  });
+  assert.equal(tooLongName.status, 400, 'server enforces the 80-character name limit');
+  const tooLongRoom = await fetch(`${baseUrl}/api/rooms`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'r'.repeat(51) }) });
+  assert.equal(tooLongRoom.status, 400, 'server enforces the 50-character room limit');
 });

@@ -98,9 +98,14 @@ function render() {
   grid.innerHTML = data.stations.map(renderStation).join('');
   document.querySelector('#game-tags').innerHTML = data.games.map((game) => `<div class="game-tag ${data.defaultGames.includes(game) ? 'default-game' : ''}" draggable="true" data-game="${escapeHtml(game)}" title="${escapeHtml(game)}"><span class="game-name">${escapeHtml(game)}</span><button class="game-delete" type="button" data-action="delete-game" aria-label="${escapeHtml(game)} löschen" title="Spiel löschen">×</button></div>`).join('') || '<span class="queue-empty">Noch keine Spiele gespeichert.</span>';
   document.querySelector('#left-total').textContent = data.left.length;
-  document.querySelector('#left-list').innerHTML = data.left.length ? data.left.map(renderLeftPerson).join('') : '<div class="queue-empty">Heute ist noch niemand gegangen.</div>';
+  // Newest first; only the last few by default, the list is for looking things up, not daily work.
+  const leftShown = state.showAllLeft ? data.left : data.left.slice(0, 5);
+  const leftMore = data.left.length > 5 ? `<button class="list-more" type="button" data-action="toggle-left">${state.showAllLeft ? 'Weniger anzeigen' : `Alle ${data.left.length} anzeigen`}</button>` : '';
+  document.querySelector('#left-list').innerHTML = data.left.length ? leftShown.map(renderLeftPerson).join('') + leftMore : '<div class="queue-empty">Heute ist noch niemand gegangen.</div>';
   document.querySelector('#pause-list').innerHTML = data.pause.length ? data.pause.map((person) => renderPerson(person, 'pause')).join('') : '<div class="queue-empty">Niemand macht gerade Pause.</div>';
-  document.querySelector('#waiting-list').innerHTML = data.waiting.length ? data.waiting.map((person) => renderPerson(person, 'waiting')).join('') : '<div class="queue-empty">Der Warteraum ist leer.</div>';
+  // "Noch nicht gespielt zuerst", otherwise arrival order (sort is stable).
+  const waiting = [...data.waiting].sort((a, b) => Number(a.visitedToday) - Number(b.visitedToday));
+  document.querySelector('#waiting-list').innerHTML = waiting.length ? waiting.map((person) => renderPerson(person, 'waiting')).join('') : '<div class="queue-empty">Der Warteraum ist leer.</div>';
   wireDraggableElements();
 }
 
@@ -258,6 +263,7 @@ document.querySelector('#left-list').addEventListener('click', async (event) => 
   const button = event.target.closest('[data-action]');
   if (!button) return;
   if (button.dataset.action === 'edit') return openEditModal(button.dataset.id);
+  if (button.dataset.action === 'toggle-left') { state.showAllLeft = !state.showAllLeft; return render(); }
   try { await request(`/api/sessions/${button.dataset.id}/wait`, { method: 'POST' }); await refresh(); }
   catch (error) { showToast(error.message); }
 });
@@ -497,7 +503,7 @@ setInterval(() => {
       const lightness = 95 - (1 - ratio) * 13;
       card.style.setProperty('--station-tint', `hsl(${hue} ${saturation}% ${lightness}%)`);
     }
-    const label = card.querySelector('.timer-label');
+    const label = bubble.querySelector('.timer-label'); // this person's label, not the room's first one
     label.textContent = remaining <= 0 ? 'Overtime' : 'Restzeit';
   });
   document.querySelectorAll('[data-pause-timer]').forEach((element) => {

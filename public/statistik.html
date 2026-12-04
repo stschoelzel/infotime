@@ -19,9 +19,11 @@
     input { height: 36px; padding: 0 8px; border: 1px solid #d7e0dd; border-radius: 3px; background: white; color: var(--navy); font: inherit; }
     button { height: 36px; padding: 0 14px; border: 1px solid #b8d8d1; border-radius: 3px; background: #edf7f4; color: #366e65; font: inherit; font-weight: 700; cursor: pointer; }
     button.primary { border: 0; background: var(--navy); color: white; }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 22px; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-top: 22px; }
     .tile { padding: 12px 14px; border: 1px solid var(--line); border-radius: 3px; background: white; }
-    .tile strong { display: block; font-size: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+    .tile strong { display: block; font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    td { white-space: nowrap; }
+    td:first-child { white-space: normal; overflow-wrap: break-word; }
     .tile span { color: var(--muted); font-size: 11px; }
     table { width: 100%; border-collapse: collapse; background: white; }
     th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: right; font-variant-numeric: tabular-nums; }

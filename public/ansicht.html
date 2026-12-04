@@ -19,7 +19,7 @@
     td { padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
     .clock { font-size: 22px; font-weight: 500; font-variant-numeric: tabular-nums; }
     .countdown { font-variant-numeric: tabular-nums; font-weight: 700; }
-    .name { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+    .name { font-size: 18px; font-weight: 500; overflow-wrap: break-word; hyphens: auto; }
     .badge { display: inline-block; padding: 3px 10px; border-radius: 12px; font-size: 12px; font-weight: 700; }
     .spielt { background: #dff1ed; color: #2e635b; }
     .Pause { background: #e4eef9; color: #3b5b7e; }
@@ -29,7 +29,17 @@
     tr.over .countdown { color: #a93240; }
     .empty { padding: 40px 10px; color: var(--muted); text-align: center; }
     .note { margin-top: 16px; color: var(--muted); font-size: 12px; }
-    @media (max-width: 640px) { header, main { padding: 14px; } .hide-sm { display: none; } }
+    /* Phone: each person becomes a two-line block, so the name gets the full width. */
+    @media (max-width: 640px) {
+      header, main { padding: 14px; }
+      thead { display: none; }
+      table, tbody { display: block; }
+      tr { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: baseline; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+      td { padding: 0; border: 0; }
+      td.name { grid-column: 1 / -1; margin-top: 2px; }
+      td:nth-child(4) { grid-column: 1 / -1; margin-top: 4px; font-size: 14px; }
+      .hide-sm { display: none; }
+    }
   </style>
 </head>
 <body>

@@ -6,7 +6,9 @@ const toInput = document.querySelector('#to');
 const status = document.querySelector('#status');
 const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const iso = (date) => new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-const hours = (minutes) => `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
+const number = new Intl.NumberFormat('de-DE');
+const n = (value) => number.format(value);
+const hours = (minutes) => `${n(Math.floor(minutes / 60))} h ${String(minutes % 60).padStart(2, '0')} min`;
 const dayLabel = (date) => new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(`${date}T12:00:00`));
 
 function setRange(kind) {
@@ -19,7 +21,7 @@ function setRange(kind) {
   toInput.value = iso(today);
 }
 
-const row = (label, entry) => `<tr><td>${label}</td><td>${entry.sessions}</td><td>${entry.u12}</td><td>${entry.ue12}</td><td>${entry.ue16}</td><td>${entry.m}</td><td>${entry.w}</td><td>${entry.d}</td><td>${hours(entry.minutes)}</td></tr>`;
+const row = (label, entry) => `<tr><td>${label}</td>${['sessions', 'u12', 'ue12', 'ue16', 'm', 'w', 'd'].map((key) => `<td>${n(entry[key])}</td>`).join('')}<td>${hours(entry.minutes)}</td></tr>`;
 
 async function load() {
   if (!fromInput.value || !toInput.value) return;
@@ -32,16 +34,16 @@ async function load() {
   }
   const visitDays = data.days.length;
   document.querySelector('#tiles').innerHTML = [
-    [data.total.sessions, 'Besuche'],
-    [visitDays, 'Öffnungstage mit Besuch'],
-    [visitDays ? (data.total.sessions / visitDays).toFixed(1).replace('.', ',') : '0', 'Besuche pro Tag'],
+    [n(data.total.sessions), 'Besuche'],
+    [n(visitDays), 'Öffnungstage mit Besuch'],
+    [visitDays ? new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(data.total.sessions / visitDays) : '0', 'Besuche pro Tag'],
     [hours(data.total.minutes), 'Spielzeit gesamt'],
-    [`${data.total.u12} / ${data.total.ue12}`, 'U12 / Ü12'],
-    [`${data.total.m} / ${data.total.w} / ${data.total.d}`, 'm / w / d']
+    [`${n(data.total.u12)} / ${n(data.total.ue12)}`, 'U12 / Ü12'],
+    [`${n(data.total.m)} / ${n(data.total.w)} / ${n(data.total.d)}`, 'm / w / d']
   ].map(([value, label]) => `<div class="tile"><strong>${value}</strong><span>${label}</span></div>`).join('');
   document.querySelector('#days').innerHTML = data.days.map((day) => row(dayLabel(day.date), day)).join('') || '<tr><td colspan="9" class="empty">Keine Daten in diesem Zeitraum.</td></tr>';
   document.querySelector('#total').innerHTML = data.days.length ? row('Summe', data.total) : '';
-  document.querySelector('#games').innerHTML = data.games.map((game) => `<tr><td>${escapeHtml(game.game)}</td><td>${game.count}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Keine Spiele erfasst.</td></tr>';
+  document.querySelector('#games').innerHTML = data.games.map((game) => `<tr><td>${escapeHtml(game.game)}</td><td>${n(game.count)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Keine Spiele erfasst.</td></tr>';
 }
 
 document.querySelectorAll('[data-range]').forEach((button) => button.addEventListener('click', () => { setRange(button.dataset.range); load(); }));
