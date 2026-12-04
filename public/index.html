@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#2e4053">
+  <title>Spielzeit | Jugendzentrum</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            aqua: '#8acbc1', navy: '#2e4053', lemon: '#f1ea75', coral: '#ef7983',
+            paper: '#f4f6f3', mint: '#d8eee8', ink: '#253746'
+          },
+          fontFamily: { body: ['Roboto', 'sans-serif'], heading: ['Stolzl', 'Roboto', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="bg-paper text-navy font-body">
+  <header class="topbar">
+    <div class="brand-lockup">
+      <div class="brand-mark" aria-label="Infocafé Jugendzentrum für Medien">
+        <span class="brand-word">info<br><b>cafe</b></span>
+        <span class="brand-bubble">JUGENDZENTRUM<br>FÜR MEDIEN</span>
+      </div>
+      <div>
+        <p class="brand-kicker">JUGENDZENTRUM · SPIELBEREICH</p>
+        <h1>Spielzeit</h1>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="live-date"><span class="live-dot"></span><span id="current-date">Heute</span></div>
+      <button class="close-day" id="close-day" type="button"><span aria-hidden="true">↗</span> Tagesabschluss</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="workspace" aria-label="Spielstationen">
+      <div class="overview-row">
+        <div>
+          <p class="eyebrow">ÜBERSICHT</p>
+          <h2>Alle Stationen</h2>
+        </div>
+        <div class="quick-stats" aria-live="polite">
+          <div class="stat"><strong id="active-count">0</strong><span>spielen</span></div>
+          <i></i>
+          <div class="stat"><strong id="pause-count">0</strong><span>Pause</span></div>
+          <i></i>
+          <div class="stat"><strong id="waiting-count">0</strong><span>warten</span></div>
+          <button class="editor-trigger" id="open-editor" type="button" title="Raumeditor öffnen" aria-label="Raumeditor öffnen">⚙</button>
+        </div>
+      </div>
+      <div class="station-grid" id="station-grid" aria-live="polite"></div>
+      <div class="board-foot"><span class="legend-dot available"></span> Frei <span class="legend-dot occupied"></span> In Nutzung <span class="legend-dot overtime"></span> Overtime</div>
+      <section class="game-shelf" aria-label="Verfügbare Spiele">
+        <div class="game-shelf-heading"><div><p class="eyebrow">SPIELE & APPS</p><h2>Heute im Einsatz</h2></div><span class="game-shelf-note">Auf Person ziehen zum Wechseln</span></div>
+        <div class="game-tags" id="game-tags"></div>
+      </section>
+    </section>
+
+    <aside class="side-panel">
+      <section class="queue-section pause-section" id="pause-drop" data-drop="pause">
+        <div class="section-heading">
+          <div class="section-symbol pause-symbol" aria-hidden="true">Ⅱ</div>
+          <div><p class="eyebrow">ERHOLEN</p><h2>Pause <span id="pause-total">0</span></h2></div>
+        </div>
+        <p class="drop-hint">Session hier ablegen</p>
+        <div class="person-list" id="pause-list"></div>
+      </section>
+      <section class="queue-section waiting-section" id="waiting-drop" data-drop="waiting">
+        <div class="section-heading">
+          <div class="section-symbol waiting-symbol" aria-hidden="true">◷</div>
+          <div><p class="eyebrow">ALS NÄCHSTES</p><h2>Warteraum <span id="waiting-total">0</span></h2></div>
+          <button class="queue-add" id="add-waiting-person" type="button" title="Person im Warteraum anlegen" aria-label="Person im Warteraum anlegen">+</button>
+        </div>
+        <p class="drop-hint">Noch nicht gespielt zuerst</p>
+        <div class="person-list" id="waiting-list"></div>
+      </section>
+      <div class="privacy-note"><span aria-hidden="true">◈</span> Daten bleiben lokal auf diesem Gerät.</div>
+    </aside>
+  </main>
+
+  <dialog id="user-modal" class="user-modal">
+    <form id="user-form" method="dialog">
+      <div class="modal-topline"><p class="eyebrow" id="modal-eyebrow">NEUE SESSION</p><button class="icon-close" type="button" id="close-modal" aria-label="Schließen">×</button></div>
+      <h2 id="modal-station">Neue Person</h2>
+      <p class="modal-subtitle" id="modal-subtitle">Die Spielzeit startet direkt mit der Session.</p>
+      <input type="hidden" name="station" id="station-id">
+      <input type="hidden" name="status" id="session-status">
+      <input type="hidden" name="sessionId" id="session-id">
+      <label class="field-label" for="player-name">Vorname</label>
+      <input class="text-field" id="player-name" name="name" autocomplete="off" maxlength="80" required placeholder="Name eingeben">
+      <div class="field-pair">
+        <fieldset class="choice-field"><legend class="field-label">Alter</legend><div class="radio-options"><label><input type="radio" name="ageGroup" value="U12" required><span>U12</span></label><label><input type="radio" name="ageGroup" value="Ü12" required><span>Ü12</span></label></div><label class="over16-option" id="over16-option"><input type="checkbox" name="over16" value="true"><span>Ü16</span></label></fieldset>
+        <fieldset class="choice-field"><legend class="field-label">Geschlecht</legend><div class="radio-options gender-options"><label><input type="radio" name="gender" value="m" required><span>m</span></label><label><input type="radio" name="gender" value="w" required><span>w</span></label><label><input type="radio" name="gender" value="d" required><span>d</span></label></div></fieldset>
+      </div>
+      <label class="field-label" for="player-game">Spiel <span class="optional-label">optional</span></label>
+      <input class="text-field" id="player-game" name="game" list="game-options" maxlength="100" placeholder="Später festlegen">
+      <datalist id="game-options"></datalist>
+      <p class="form-error" id="form-error" role="alert"></p>
+      <div class="modal-actions"><button class="cancel-button" type="button" id="cancel-modal">Abbrechen</button><button class="submit-button" id="submit-session" type="submit">Session starten <span aria-hidden="true">→</span></button></div>
+    </form>
+  </dialog>
+  <dialog id="room-editor" class="user-modal editor-modal">
+    <div class="editor-content">
+      <div class="modal-topline"><p class="eyebrow">KONFIGURATION</p><button class="icon-close" type="button" id="close-editor" aria-label="Schließen">×</button></div>
+      <h2>Raumeditor</h2>
+      <p class="modal-subtitle">Raumnamen, Anordnung und verfügbare Spiele verwalten.</p>
+      <div class="editor-section-heading"><h3>Räume</h3><button class="add-room-button" id="add-room" type="button">+ Raum</button></div>
+      <div class="room-editor-list" id="room-editor-list"></div>
+      <label class="field-label" for="default-games">Standardspiele & Apps</label>
+      <textarea class="text-field games-editor" id="default-games" rows="3" placeholder="Ein Eintrag pro Zeile"></textarea>
+      <div class="modal-actions"><button class="cancel-button" type="button" id="close-editor-bottom">Schließen</button><button class="submit-button" type="button" id="save-games">Spiele speichern</button></div>
+    </div>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="/app.js" defer></script>
+</body>
+</html>

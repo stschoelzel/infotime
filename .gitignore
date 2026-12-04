@@ -1,0 +1,25 @@
+# AI coding tools: local config, state, and agent context
+.aider*
+.amazonq/
+.claude/
+.cline/
+.codex/
+.continue/
+.cursor/
+.gemini/
+.qodo/
+.roo/
+.windsurf/
+data/
+node_modules/
+npm-debug.log*
+
+# AI agent instruction files
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+.cursorrules
+.windsurfrules
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
